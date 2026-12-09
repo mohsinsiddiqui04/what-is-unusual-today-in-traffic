@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K305 intersection 3D</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #11161d; color: #e8edf3; font: 13px/1.35 system-ui, sans-serif; }
+  #scene { position: absolute; inset: 0; }
+  .panel { position: absolute; background: rgba(20,26,34,0.9); border: 1px solid #2f3a48; border-radius: 6px; padding: 8px 10px; }
+  #left { left: 10px; top: 10px; width: 230px; max-height: calc(100% - 130px); overflow: auto; }
+  #right { right: 10px; top: 10px; width: 250px; max-height: calc(100% - 130px); overflow: auto; }
+  h2 { margin: 8px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #93a1b3; }
+  h2:first-child { margin-top: 0; }
+  label { display: block; cursor: pointer; padding: 1px 0; }
+  button, select { background: #26303d; color: inherit; border: 1px solid #3b4859; border-radius: 4px; padding: 4px 9px; cursor: pointer; font: inherit; }
+  button.on { background: #2f6fb7; border-color: #5b95d6; }
+  select { width: 100%; }
+  .row { display: flex; gap: 5px; flex-wrap: wrap; }
+  .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .krow { display: flex; align-items: center; padding: 1px 3px; border-radius: 3px; cursor: default; }
+  .krow.hl { background: #36475c; }
+  .hint { color: #93a1b3; font-size: 11.5px; }
+  #bottom { left: 10px; right: 10px; bottom: 24px; display: flex; gap: 10px; align-items: center; }
+  #slider { flex: 1; }
+  #time { min-width: 330px; text-align: right; font-variant-numeric: tabular-nums; }
+  #credits { position: absolute; left: 10px; bottom: 4px; font-size: 11px; color: #c3ccd8; background: rgba(14,19,26,0.8); padding: 0 6px; border-radius: 3px; }
+  #warn { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #7a3d00; border-color: #c97a1e; display: none; }
+  #event { right: 10px; top: 10px; width: 290px; max-height: calc(100% - 130px); overflow: auto; display: none; }
+  #event table { border-collapse: collapse; width: 100%; }
+  #event td { padding: 1px 4px 1px 0; vertical-align: top; }
+  #event td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  #event .bad { color: #ffb347; font-weight: 600; }
+  #tip { position: absolute; pointer-events: none; display: none; background: rgba(8,12,18,0.95); border: 1px solid #54657a; border-radius: 4px; padding: 5px 8px; white-space: pre; z-index: 5; }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div class="panel" id="left">
+  <h2 id="dataTitle">Data (one hour)</h2>
+  <select id="dataset"></select>
+  <div class="hint" id="dataNote"></div>
+  <h2>View</h2>
+  <div class="row"><button id="vTop">Top</button><button id="vPersp" class="on">Perspective</button><button id="vFollow" title="Click a road user first">Follow</button></div>
+  <div class="hint">Drag: turn · right drag or Shift + drag: move · wheel: zoom · click a road user, then Follow.</div>
+  <h2>Layers</h2>
+  <label><input type="checkbox" id="lyZones" checked> 23 zones</label>
+  <label><input type="checkbox" id="lyKey" checked> Zone key</label>
+  <label><input type="checkbox" id="lyUsers" checked> Road users</label>
+  <label><input type="checkbox" id="lyTrails" checked> Trails (3 s)</label>
+  <label><input type="checkbox" id="lyStruct" checked> Poles and walls (point cloud)</label>
+  <label><input type="checkbox" id="lyCurbPts"> Curb points (point cloud)</label>
+  <label><input type="checkbox" id="lyRaw"> Raw points (point cloud)</label>
+  <label><input type="checkbox" id="lyAerial"> Aerial photo (ground)</label>
+  <label><input type="checkbox" id="lyOsm"> OSM buildings (faded)</label>
+  <h2>Road users</h2>
+  <div id="classKey"></div>
+  <div class="hint" id="count"></div>
+</div>
+
+<div class="panel" id="right"><h2>Zones of the signal plan</h2><div id="zoneKey"></div>
+  <div class="hint">D: vehicle detector lane, 30 m from the stop line. F: pedestrian crossing segment. "seen" = metres of the zone in which the shown source saw road users on a whole recording.</div></div>
+
+<div class="panel" id="event">
+  <h2>Near miss to check</h2><div id="eventText"></div>
+  <h2>Now</h2><div id="eventNow"></div>
+  <div class="row" style="margin-top:6px"><button id="eBack" title="One frame back (left arrow key)">◀ frame</button><button id="eFwd" title="One frame on (right arrow key)">frame ▶</button><button id="eEvent">PET event</button><button id="eClose">Closest moment</button></div>
+  <div class="hint" style="margin-top:6px">Violet, see-through: the vehicle. Cyan: the pedestrian; the dot is its centre and stays visible through the vehicle. Yellow square: the counted 1 m cell. Lines: both paths over 20 s.<br>
+  Outline gap and clearance are ESTIMATES from the size, heading and position of the object list (vehicle = rectangle, pedestrian = centre point). They are review information; the counting uses centre points only.</div>
+</div>
+
+<div class="panel" id="warn">Frame-transition window of the 29 Oct logs: positions are not reliable.</div>
+
+<div class="panel" id="bottom">
+  <button id="play">Play</button>
+  <select id="speed" style="width:auto"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option><option value="30">30×</option></select>
+  <input type="range" id="slider" min="0" max="1" step="1" value="0" aria-label="Time">
+  <div id="time"></div>
+</div>
+<div id="credits"></div>
+<div id="tip"></div>
+
+<script>
+{{THREE_JS}}
+</script>
+<script type="application/json" id="data">{{DATA}}</script>
+<script>
+'use strict';
+const DATA = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const CLASS_COLORS = ['#2f8fe0', '#f0701d', '#e668b0', '#18b384', '#9aa0a6'];
+const CLASS_LABELS = ['Vehicle', 'Large vehicle', 'Pedestrian', 'Bicycle', 'Unknown'];
+const TRAIL_MS = 3000;
+
+function bytes(b64) { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; }
+
+// ---------------------------------------------------------------------------------------------------- renderer
+// map metres -> three: x = east, y = up, z = -north
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+$('scene').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#161c25');
+const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 2000);
+scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.55); sun.position.set(40, 120, 60); scene.add(sun);
+const group = () => { const g = new THREE.Group(); scene.add(g); return g; };
+const layers = { base: group(), zones: group(), struct: group(), curbPts: group(), raw: group(), aerial: group(), osm: group(), users: group(), trails: group() };
+
+function shapeOf(poly) {
+  const s = new THREE.Shape(poly.outer.map(p => new THREE.Vector2(p[0], p[1])));
+  for (const h of poly.holes || []) s.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1]))));
+  return s;
+}
+function flat(polys, color, y, opts = {}) {
+  const geo = new THREE.ShapeGeometry(polys.map(shapeOf)); geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, ...opts })); mesh.position.y = y; return mesh;
+}
+function slab(polys, color, y0, height, opts = {}) {
+  const geo = new THREE.ExtrudeGeometry(polys.map(shapeOf), { depth: height, bevelEnabled: false }); geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, ...opts })); mesh.position.y = y0; return mesh;
+}
+const V = (e, n, up = 0) => new THREE.Vector3(e, up, -n);
+function segments(lines, color, y, dash) {
+  const pts = [];
+  for (const line of lines) {
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1], b = line[i];
+      if (!dash) { pts.push(V(a[0], a[1], y), V(b[0], b[1], y)); continue; }
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let s = 0; s < len; s += dash[0] + dash[1]) {
+        const u = s / len, w = Math.min(s + dash[0], len) / len;
+        pts.push(V(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, y), V(a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, y));
+      }
+    }
+  }
+  return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color }));
+}
+/** A thin upright band along polylines (curbs, walls). */
+function ribbon(lines, height, color, opts = {}) {
+  const pos = [];
+  for (const line of lines) for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]];
+    pos.push(a[0], 0, -a[1], b[0], 0, -b[1], b[0], height, -b[1], a[0], 0, -a[1], b[0], height, -b[1], a[0], height, -a[1]);
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
+  return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, ...opts }));
+}
+
+// ---- base from the plan
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshBasicMaterial({ color: '#25303b' }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.12; layers.base.add(ground);
+const roadMesh = flat(DATA.plan.road, '#4a525c', 0.0); layers.base.add(roadMesh);
+const cycleMesh = flat(DATA.plan.cycle, '#8c4a47', 0.015); layers.base.add(cycleMesh);
+const islandMesh = slab(DATA.plan.islands, '#8d939b', 0, 0.12); layers.base.add(islandMesh);
+layers.base.add(flat(DATA.plan.markings.map(r => ({ outer: r })), '#f2f2ec', 0.035));
+layers.base.add(segments(DATA.plan.crossing_edges, '#f2f2ec', 0.05, [0.55, 0.3]));
+layers.base.add(ribbon(DATA.plan.curbs, 0.14, '#d6d2c4'));
+
+// ---- aerial ground (optional)
+const aerialTex = new THREE.TextureLoader().load(DATA.aerial.jpg, () => render());
+aerialTex.colorSpace = THREE.SRGBColorSpace;
+const aerialMesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * DATA.aerial.half_m, 2 * DATA.aerial.half_m), new THREE.MeshBasicMaterial({ map: aerialTex, transparent: true, opacity: 0.95 }));
+aerialMesh.rotation.x = -Math.PI / 2; aerialMesh.position.y = -0.02; layers.aerial.add(aerialMesh);
+
+// ---- point cloud structures
+for (const p of DATA.cloud.poles) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(Math.max(p.w, 0.15) / 2, Math.max(p.w, 0.15) / 2, p.h, 8), new THREE.MeshLambertMaterial({ color: '#c9ced6' }));
+  m.position.copy(V(p.e, p.n, p.h / 2)); layers.struct.add(m);
+}
+for (const w of DATA.cloud.walls) layers.struct.add(ribbon([w.line], w.h, '#7c8796', { transparent: true, opacity: 0.28, depthWrite: false }));
+function pointLayer(b64, color, size) {
+  const raw = new Int16Array(bytes(b64)), pos = new Float32Array(raw.length);
+  for (let i = 0; i < raw.length; i += 3) { pos[i] = raw[i] / 100; pos[i + 1] = raw[i + 2] / 100; pos[i + 2] = -raw[i + 1] / 100; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  return new THREE.Points(geo, new THREE.PointsMaterial({ color, size }));
+}
+layers.curbPts.add(pointLayer(DATA.cloud.curb_points, '#35e0ff', 0.22));
+layers.raw.add(pointLayer(DATA.cloud.raw_points, '#8fb6c9', 0.12));
+for (const b of DATA.buildings) layers.osm.add(slab([{ outer: b.ring }], '#93a0b4', 0, b.h, { transparent: true, opacity: 0.22, depthWrite: false }));
+
+// ---- zones
+function labelSprite(text) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 40; const g = c.getContext('2d');
+  g.font = '600 24px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 5;
+  g.strokeStyle = 'rgba(0,0,0,0.85)'; g.strokeText(text, 64, 20); g.fillStyle = '#fff'; g.fillText(text, 64, 20);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+  s.scale.set(4.2, 1.3, 1); return s;
+}
+const zoneMeshes = [];
+for (const z of DATA.zones.zones) {
+  const mesh = flat([{ outer: z.polygon }], z.color, z.type === 'lane' ? 0.07 : 0.09, { transparent: true, opacity: 0.34, depthWrite: false });
+  mesh.userData.zone = z; zoneMeshes.push(mesh); layers.zones.add(mesh);
+  layers.zones.add(segments([z.polygon], z.color, 0.1));
+  const r = z.polygon.slice(0, -1), c = r.reduce((a, p) => [a[0] + p[0] / r.length, a[1] + p[1] / r.length], [0, 0]);
+  const label = labelSprite(z.name); label.position.copy(V(c[0], c[1], 1.2)); layers.zones.add(label);
+}
+function zoneSeen(z, source) { const v = z.visible_length_m; return v && source in v ? `seen ${v[source]} of ${z.length_m} m` : ''; }
+function buildZoneKey() {
+  const box = $('zoneKey'); box.textContent = '';
+  for (const [type, title] of Object.entries(DATA.zones.types)) {
+    const h = document.createElement('h2'); h.textContent = title; box.appendChild(h);
+    for (const z of DATA.zones.zones.filter(q => q.type === type)) {
+      const row = document.createElement('div'); row.className = 'krow';
+      row.innerHTML = '<span class="sw"></span><span></span>&nbsp;<span class="hint"></span>';
+      row.children[0].style.background = z.color; row.children[1].textContent = `${z.zone_no} · ${z.name}`; row.children[2].textContent = zoneSeen(z, current.source);
+      row.title = z.full_name;
+      row.onpointerenter = () => highlight(z); row.onpointerleave = () => highlight(null);
+      z.row = row; box.appendChild(row);
+    }
+  }
+}
+function highlight(z) {
+  for (const m of zoneMeshes) { m.material.opacity = m.userData.zone === z ? 0.85 : 0.34; if (m.userData.zone.row) m.userData.zone.row.classList.toggle('hl', m.userData.zone === z); }
+  render();
+}
+
+// ---------------------------------------------------------------------------------------------------- road users
+const decoded = {};
+function dataset(key) {
+  if (decoded[key]) return decoded[key];
+  const d = DATA.datasets[key], col = (name, Type) => new Type(bytes(d[name]));
+  const out = { key, label: d.label, source: d.source, startMs: d.start_utc_ms, ids: d.ids, nFrames: d.n_frames, transition: d.transition_ms, provisional: d.provisional_pose,
+                review: d.review || null, excluded: d.excluded || {},
+                frameMs: col('frame_ms', Uint32Array), frameStart: col('frame_start', Uint32Array), track: col('track', Uint16Array),
+                x: col('x', Int16Array), y: col('y', Int16Array), heading: col('heading', Int16Array), speed: col('speed', Uint16Array),
+                length: col('length', Uint8Array), width: col('width', Uint8Array), height: col('height', Uint8Array), cls: col('cls', Uint8Array) };
+  // prev[row] = the row of the same track in an earlier frame (not more than 1 s before), -1 if none: the trails
+  out.prev = new Int32Array(out.track.length).fill(-1); out.frameOf = new Uint32Array(out.track.length);
+  const last = new Int32Array(d.ids.length).fill(-1);
+  out.maxPerFrame = 1;
+  for (let f = 0; f < out.nFrames; f++) {
+    out.maxPerFrame = Math.max(out.maxPerFrame, out.frameStart[f + 1] - out.frameStart[f]);
+    for (let j = out.frameStart[f]; j < out.frameStart[f + 1]; j++) {
+      out.frameOf[j] = f;
+      const k = last[out.track[j]];
+      if (k >= 0 && out.frameMs[f] - out.frameMs[out.frameOf[k]] <= 1000) out.prev[j] = k;
+      last[out.track[j]] = j;
+    }
+  }
+  return (decoded[key] = out);
+}
+const PAIR_VEH = '#9b5cff', PAIR_PED = '#00e5ff';
+const pairLayer = group();
+function makePair() {
+  const veh = new THREE.Group(), body = new THREE.BoxGeometry(1, 1, 1);
+  veh.add(new THREE.Mesh(body, new THREE.MeshBasicMaterial({ color: PAIR_VEH, transparent: true, opacity: 0.35, depthWrite: false })));
+  veh.add(new THREE.LineSegments(new THREE.EdgesGeometry(body), new THREE.LineBasicMaterial({ color: '#e3d0ff' })));
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.7, 12), new THREE.MeshBasicMaterial({ color: PAIR_PED, transparent: true, opacity: 0.75, depthWrite: false }));
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), new THREE.MeshBasicMaterial({ color: PAIR_PED, depthTest: false, transparent: true }));
+  dot.renderOrder = 10;
+  return { veh, ped, dot, fixed: new THREE.Group() };
+}
+const pair = makePair(); pairLayer.add(pair.veh, pair.ped, pair.dot, pair.fixed);
+function setReview(r) {
+  pair.fixed.clear();
+  if (!r) { pair.veh.visible = pair.ped.visible = pair.dot.visible = false; return; }
+  pair.fixed.add(segments([r.cell], '#ffee33', 0.2), flat([{ outer: r.cell }], '#ffee33', 0.13, { transparent: true, opacity: 0.45, depthWrite: false }));
+  pair.fixed.add(segments([r.veh_path], PAIR_VEH, 0.24), segments([r.ped_path], PAIR_PED, 0.26));
+}
+/** Distance from a point to the vehicle rectangle (0 = inside), from the values of one row as the page holds them. */
+function clearance(d, jv, jp) {
+  const h = d.heading[jv] / 10 * Math.PI / 180, dx = (d.x[jp] - d.x[jv]) / 100, dy = (d.y[jp] - d.y[jv]) / 100;
+  const along = Math.abs(dx * Math.cos(h) + dy * Math.sin(h)) - d.length[jv] / 20, across = Math.abs(-dx * Math.sin(h) + dy * Math.cos(h)) - d.width[jv] / 20;
+  return Math.hypot(Math.max(along, 0), Math.max(across, 0));
+}
+const signed = (x, unit) => x === null ? 'n/a' : `${x.toFixed(2)} ${unit}`;
+function eventPanel(r) {
+  const bad = (text, isBad) => isBad ? `<span class="bad">${text}</span>` : text;
+  const rows = [['Crossing', r.zone], ['PET (counted, centre points)', signed(r.pet_s, 's')], ['First at the cell', r.vehicle_first ? 'vehicle' : 'pedestrian'],
+    ['Vehicle', `${r.veh_class} ${r.veh_uid}`], ['Vehicle length × width', `${r.veh_length_m.toFixed(1)} × ${r.veh_width_m.toFixed(1)} m`], ['Vehicle speed', `${r.veh_speed_kmh} km/h`],
+    ['Pedestrian', `${r.ped_class} ${r.ped_uid}`], ['Pedestrian speed', `${r.ped_speed_kmh} km/h`],
+    ['Outline gap at the cell (estimate)', bad(signed(r.outline_gap_s, 's'), r.outline_gap_s !== null && r.outline_gap_s < 0)],
+    ['Smallest clearance, same instant', bad(signed(r.min_clearance_m, 'm'), r.min_clearance_m === 0)],
+    ['Pedestrian centre inside vehicle', bad(signed(r.inside_s, 's'), r.inside_s > 0)]];
+  $('eventText').innerHTML = '<table>' + rows.map(x => `<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('') + '</table>' +
+    '<div class="hint">Outline gap below 0: vehicle outline and pedestrian were at the cell at the same time (number = how long, with a minus sign).</div>';
+}
+function showPair(a, b) {
+  const d = current, r = d.review; let jv = -1, jp = -1;
+  for (let j = a; j < b; j++) { if (d.track[j] === r.veh) jv = j; if (d.track[j] === r.ped) jp = j; }
+  pair.veh.visible = jv >= 0 && layers.users.visible; pair.ped.visible = pair.dot.visible = jp >= 0 && layers.users.visible;
+  if (jv >= 0) { const H = d.height[jv] / 10; pair.veh.position.set(d.x[jv] / 100, H / 2 + 0.05, -d.y[jv] / 100); pair.veh.rotation.set(0, d.heading[jv] / 10 * Math.PI / 180, 0); pair.veh.scale.set(d.length[jv] / 10, H, d.width[jv] / 10); }
+  if (jp >= 0) { pair.ped.position.set(d.x[jp] / 100, 0.9, -d.y[jp] / 100); pair.dot.position.set(d.x[jp] / 100, 0.35, -d.y[jp] / 100); }
+  const rel = (d.frameMs[frame] - r.event_ms) / 1000;
+  $('eventNow').textContent = `${rel >= 0 ? '+' : ''}${rel.toFixed(2)} s from the PET event · ` +
+    (jv >= 0 && jp >= 0 ? `clearance ${clearance(d, jv, jp).toFixed(2)} m (this frame)` : `not in this frame: ${[jv < 0 ? 'vehicle' : '', jp < 0 ? 'pedestrian' : ''].filter(Boolean).join(' and ')}`);
+}
+const nearestFrame = ms => { let best = 0; for (let f = 1; f < current.nFrames; f++) if (Math.abs(current.frameMs[f] - ms) < Math.abs(current.frameMs[best] - ms)) best = f; return best; };
+function goTo(what) { const r = current.review; if (r) showFrame(nearestFrame(what === 'closest' && r.closest_ms !== null ? r.closest_ms : r.event_ms)); }
+let current = null, frame = 0, boxes = null, noses = null, trails = null, followTrack = null, selected = null;
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+const noseGeo = new THREE.ConeGeometry(0.5, 1, 3); noseGeo.rotateZ(-Math.PI / 2);        // points along +x, the heading
+const dummy = new THREE.Object3D(), colour = new THREE.Color();
+function setDataset(key) {
+  current = dataset(key); frame = 0; followTrack = null; selected = null;
+  for (const m of [boxes, noses]) if (m) layers.users.remove(m);
+  if (trails) layers.trails.remove(trails);
+  boxes = new THREE.InstancedMesh(boxGeo, new THREE.MeshLambertMaterial(), current.maxPerFrame); boxes.frustumCulled = false;
+  noses = new THREE.InstancedMesh(noseGeo, new THREE.MeshBasicMaterial({ color: '#ffffff' }), current.maxPerFrame); noses.frustumCulled = false;
+  layers.users.add(boxes, noses);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(current.maxPerFrame * 40 * 6), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(current.maxPerFrame * 40 * 6), 3));
+  trails = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true })); trails.frustumCulled = false; layers.trails.add(trails);
+  $('slider').max = current.nFrames - 1; $('slider').value = 0; $('dataset').value = key;
+  $('dataNote').textContent = (current.provisional ? 'Pose of this source: provisional (no video check). ' : '') + 'Compare numbers only within one source.';
+  setReview(current.review);
+  if (current.review) {                                             // event mode: close up on the cell, start at the event
+    const c = current.review.cell; view.tx = (c[0][0] + c[2][0]) / 2; view.tn = (c[0][1] + c[2][1]) / 2; view.dist = 34;
+    eventPanel(current.review); history.replaceState(null, '', '#' + key);
+  }
+  buildZoneKey(); showFrame(0);
+  if (current.review) goTo('event');
+}
+const rowsOf = f => [current.frameStart[f], current.frameStart[f + 1]];
+function showFrame(f) {
+  frame = Math.max(0, Math.min(current.nFrames - 1, f | 0));
+  const [a, b] = rowsOf(frame), d = current;
+  const pos = trails.geometry.attributes.position.array, col = trails.geometry.attributes.color.array;
+  let v = 0; const counts = [0, 0, 0, 0, 0];
+  for (let j = a, i = 0; j < b; j++, i++) {
+    const L = d.length[j] / 10, W = d.width[j] / 10, H = d.height[j] / 10, h = d.heading[j] / 10 * Math.PI / 180, e = d.x[j] / 100, n = d.y[j] / 100;
+    dummy.position.set(e, H / 2 + 0.05, -n); dummy.rotation.set(0, h, 0); dummy.scale.set(L, H, W); dummy.updateMatrix();
+    const inPair = d.review && (d.track[j] === d.review.veh || d.track[j] === d.review.ped);
+    if (inPair) { dummy.scale.set(0.001, 0.001, 0.001); dummy.updateMatrix(); }
+    boxes.setMatrixAt(i, dummy.matrix); colour.set(CLASS_COLORS[d.cls[j]]);
+    if (selected !== null && d.track[j] === selected) colour.set('#ffee33');
+    boxes.setColorAt(i, colour); counts[d.cls[j]]++;
+    const vehicle = d.cls[j] < 2;                                     // a small white arrow on the roof shows the heading
+    const trailColour = inPair ? (d.track[j] === d.review.veh ? PAIR_VEH : PAIR_PED) : CLASS_COLORS[d.cls[j]];
+    dummy.position.set(e + Math.cos(h) * L * 0.28, H + 0.12, -(n + Math.sin(h) * L * 0.28));
+    dummy.scale.set(vehicle ? 0.9 : 0.001, 0.12, vehicle ? 0.8 : 0.001); dummy.updateMatrix(); noses.setMatrixAt(i, dummy.matrix);
+    colour.set(trailColour);
+    for (let k = j; d.prev[k] >= 0 && d.frameMs[frame] - d.frameMs[d.frameOf[d.prev[k]]] <= TRAIL_MS && v + 6 <= pos.length; k = d.prev[k]) {
+      const p = d.prev[k];
+      pos.set([d.x[k] / 100, 0.2, -d.y[k] / 100, d.x[p] / 100, 0.2, -d.y[p] / 100], v);
+      col.set([colour.r, colour.g, colour.b, colour.r, colour.g, colour.b], v); v += 6;
+    }
+  }
+  boxes.count = noses.count = b - a;
+  boxes.instanceMatrix.needsUpdate = noses.instanceMatrix.needsUpdate = true; if (boxes.instanceColor) boxes.instanceColor.needsUpdate = true;
+  boxes.boundingSphere = null;
+  trails.geometry.setDrawRange(0, v / 3); trails.geometry.attributes.position.needsUpdate = trails.geometry.attributes.color.needsUpdate = true;
+  const t = d.startMs + d.frameMs[frame];
+  $('time').textContent = `${localText(t)} local (${offsetText(t)}) · ${new Date(t).toISOString().slice(11, 19)} UTC`;
+  $('warn').style.display = d.transition && d.frameMs[frame] >= d.transition[0] && d.frameMs[frame] < d.transition[1] ? 'block' : 'none';
+  $('count').textContent = 'Now: ' + CLASS_LABELS.map((c, i) => `${counts[i]} ${c.toLowerCase()}`).filter((_, i) => counts[i]).join(', ');
+  $('slider').value = frame;
+  if (d.review) { $('time').textContent = `${localText(t)}.${String(t % 1000).padStart(3, '0')} local (${offsetText(t)}) · ${new Date(t).toISOString().slice(11, 23)} UTC`; showPair(a, b); }
+  if (view.mode === 'follow') updateFollow();
+  render();
+}
+const localFormat = new Intl.DateTimeFormat('en-GB', { timeZone: DATA.local_tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const parts = t => Object.fromEntries(localFormat.formatToParts(new Date(t)).map(p => [p.type, p.value]));
+const localText = t => { const p = parts(t); return `${p.day}.${p.month}.${p.year} ${p.hour}:${p.minute}:${p.second}`; };
+const offsetText = t => { const p = parts(t), asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second); const h = Math.round((asUtc - Math.floor(t / 1000) * 1000) / 3600000); return `UTC${h >= 0 ? '+' : ''}${h}`; };
+
+// ---------------------------------------------------------------------------------------------------- camera
+const view = { mode: 'persp', tx: DATA.centre[0], tn: DATA.centre[1], dist: 120, az: 0.0, el: 0.72 };     // az: 0 = looking north
+function placeCamera() {
+  const el = view.mode === 'top' ? Math.PI / 2 - 0.001 : view.el;
+  const flatDist = view.dist * Math.cos(el);
+  camera.position.set(view.tx - Math.sin(view.az) * flatDist, view.dist * Math.sin(el), -view.tn + Math.cos(view.az) * flatDist);
+  camera.lookAt(view.tx, 0, -view.tn);
+}
+function followRow() { const [a, b] = rowsOf(frame); for (let j = a; j < b; j++) if (current.track[j] === followTrack) return j; return -1; }
+function updateFollow() {
+  const j = followRow(); if (j < 0) return;                          // the followed user is not in this frame: the camera stays
+  view.tx = current.x[j] / 100; view.tn = current.y[j] / 100;
+  view.az = Math.PI / 2 - current.heading[j] / 10 * Math.PI / 180;   // behind the road user, looking where it heads
+}
+function setView(mode) {
+  if (mode === 'follow') { if (selected === null) return false; followTrack = selected; view.dist = 28; view.el = 0.38; }
+  else if (view.mode === 'follow' || mode !== view.mode) {
+    const r = current && current.review;
+    view.tx = r ? (r.cell[0][0] + r.cell[2][0]) / 2 : DATA.centre[0]; view.tn = r ? (r.cell[0][1] + r.cell[2][1]) / 2 : DATA.centre[1];
+    view.az = 0; view.el = 0.72; view.dist = r ? 34 : mode === 'top' ? 135 : 120; }
+  view.mode = mode;
+  for (const [id, m] of [['vTop', 'top'], ['vPersp', 'persp'], ['vFollow', 'follow']]) $(id).classList.toggle('on', m === mode);
+  if (mode === 'follow') updateFollow();
+  render(); return true;
+}
+function render() { if (!current) return; placeCamera(); renderer.render(scene, camera); }
+function resize() { renderer.setSize(window.innerWidth, window.innerHeight); camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); render(); }
+window.addEventListener('resize', resize);
+
+let drag = null;
+const canvas = renderer.domElement;
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, moved: 0, pan: e.button === 2 || e.shiftKey }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerup', e => { if (drag && drag.moved < 4) { const hit = pickUser(e); selected = hit >= 0 ? current.track[hit] : null; if (view.mode === 'follow') { if (selected === null) setView('persp'); else followTrack = selected; } showFrame(frame); } drag = null; });
+canvas.addEventListener('pointermove', e => {
+  if (!drag) { hover(e); return; }
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+  if (drag.pan) {
+    const k = view.dist / 700;
+    view.tx -= (dx * Math.cos(view.az) - dy * Math.sin(view.az)) * k; view.tn += (dx * Math.sin(view.az) + dy * Math.cos(view.az)) * k;
+    if (view.mode === 'follow') setView('persp');
+  } else {
+    view.az += dx * 0.006;
+    if (view.mode !== 'top') view.el = Math.max(0.08, Math.min(1.55, view.el + dy * 0.005));
+  }
+  render();
+});
+canvas.addEventListener('wheel', e => { e.preventDefault(); view.dist = Math.max(8, Math.min(600, view.dist * Math.exp(e.deltaY * 0.0012))); render(); }, { passive: false });
+
+const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
+function aim(e) { pointer.set(e.clientX / window.innerWidth * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1); ray.setFromCamera(pointer, camera); }
+function pickUser(e) {
+  if (!layers.users.visible) return -1;
+  aim(e); const hit = ray.intersectObject(boxes)[0];
+  return hit ? current.frameStart[frame] + hit.instanceId : -1;
+}
+function hover(e) {
+  const tip = $('tip'), j = pickUser(e);
+  let text = '';
+  if (j >= 0) {
+    const d = current, e0 = d.x[j] / 100, n0 = d.y[j] / 100;
+    const inside = DATA.zones.zones.filter(z => inRing(e0, n0, z.polygon)).map(z => `${z.zone_no} ${z.name}`);
+    const why = d.excluded[d.track[j]];
+    text = `${why ? 'NOT used by the PET search: ' + why + '\n' : ''}${CLASS_LABELS[d.cls[j]]} · track ${d.ids[d.track[j]]}\n${(d.speed[j] / 10).toFixed(1)} km/h · ${(d.length[j] / 10).toFixed(1)} × ${(d.width[j] / 10).toFixed(1)} × ${(d.height[j] / 10).toFixed(1)} m\nzones: ${inside.join(', ') || 'none'}`;
+  } else if (layers.zones.visible) {
+    aim(e); const hit = ray.intersectObjects(zoneMeshes)[0];
+    if (hit) { const z = hit.object.userData.zone; text = `${z.zone_no} · ${z.name} (${DATA.zones.types[z.type]})\n${zoneSeen(z, current.source)}`; }
+  }
+  tip.style.display = text ? 'block' : 'none';
+  if (text) { tip.textContent = text; tip.style.left = Math.min(e.clientX + 14, window.innerWidth - 280) + 'px'; tip.style.top = (e.clientY + 14) + 'px'; }
+}
+function inRing(x, y, ring) { let inside = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; } return inside; }
+
+// ---------------------------------------------------------------------------------------------------- controls
+for (const key of DATA.order) { const o = document.createElement('option'); o.value = key; o.textContent = DATA.datasets[key].label; $('dataset').appendChild(o); }
+$('dataset').onchange = e => { stop(); setDataset(e.target.value); };
+$('slider').oninput = e => showFrame(+e.target.value);
+$('vTop').onclick = () => setView('top'); $('vPersp').onclick = () => setView('persp'); $('vFollow').onclick = () => setView('follow');
+for (const [id, layer, on] of [['lyZones', 'zones', true], ['lyUsers', 'users', true], ['lyTrails', 'trails', true], ['lyStruct', 'struct', true], ['lyCurbPts', 'curbPts', false], ['lyRaw', 'raw', false], ['lyAerial', 'aerial', false], ['lyOsm', 'osm', false]]) {
+  layers[layer].visible = on; $(id).checked = on;
+  $(id).onchange = e => { layers[layer].visible = e.target.checked; if (layer === 'aerial') { roadMesh.visible = cycleMesh.visible = islandMesh.visible = ground.visible = !e.target.checked; credits(); } render(); };
+}
+$('lyKey').onchange = e => { $('right').style.display = e.target.checked ? '' : 'none'; };
+$('classKey').innerHTML = CLASS_LABELS.map((c, i) => `<div><span class="sw" style="background:${CLASS_COLORS[i]}"></span>${c}</div>`).join('');
+function credits() {
+  $('credits').textContent = 'Base: city signal plan K305 (Stadt Aschaffenburg) · ' + (layers.aerial.visible ? DATA.aerial.credit + ' · ' : '') + 'Buildings © OpenStreetMap contributors (ODbL) · three.js © its authors (MIT)';
+}
+let playing = false, clockMs = 0, lastStamp = 0;
+function stop() { playing = false; $('play').textContent = 'Play'; }
+function tick(stamp) {
+  if (!playing) return;
+  clockMs += Math.min(stamp - lastStamp, 100) * +$('speed').value; lastStamp = stamp;
+  let f = frame; while (f + 1 < current.nFrames && current.frameMs[f + 1] <= clockMs) f++;
+  if (f !== frame) showFrame(f);
+  if (f >= current.nFrames - 1) stop(); else requestAnimationFrame(tick);
+}
+$('play').onclick = () => { if (playing) return stop(); playing = true; $('play').textContent = 'Pause'; clockMs = current.frameMs[frame]; lastStamp = performance.now(); requestAnimationFrame(tick); };
+/** The first frame at or after a local clock time "HH:MM:SS" of the shown hour. */
+function setLocalTime(text) {
+  for (let f = 0; f < current.nFrames; f++) if (localText(current.startMs + current.frameMs[f]).slice(11) >= text) return showFrame(f);
+}
+
+if (DATA.mode === 'events') {
+  document.title = 'K305 near-miss check'; $('dataTitle').textContent = 'Event (10 s before and after)';
+  $('event').style.display = 'block'; $('right').style.display = 'none'; $('lyKey').checked = false;
+  $('lyKey').onchange = e => { $('right').style.display = e.target.checked ? '' : 'none'; $('event').style.display = e.target.checked ? 'none' : 'block'; };
+  for (const value of ['0.25', '0.1']) { const o = document.createElement('option'); o.value = value; o.textContent = value + '×'; $('speed').prepend(o); }
+  $('speed').value = '0.25';
+  $('eBack').onclick = () => { stop(); showFrame(frame - 1); }; $('eFwd').onclick = () => { stop(); showFrame(frame + 1); };
+  $('eEvent').onclick = () => { stop(); goTo('event'); }; $('eClose').onclick = () => { stop(); goTo('closest'); };
+  window.addEventListener('keydown', e => { if (e.target.tagName === 'SELECT' || e.target.id === 'slider') return; if (e.key === 'ArrowLeft') { stop(); showFrame(frame - 1); } if (e.key === 'ArrowRight') { stop(); showFrame(frame + 1); } });
+  window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (DATA.datasets[k] && k !== current.key) { stop(); setDataset(k); } });
+}
+const wanted = location.hash.slice(1);
+setDataset(DATA.mode === 'events' && DATA.datasets[wanted] ? wanted : DATA.order[0]); credits(); resize();
+window.__page = {
+  state: () => ({ dataset: current.key, frame, frames: current.nFrames, users: boxes.count, view: view.mode, zones: zoneMeshes.length, selected, followTrack,
+                  time: $('time').textContent, warning: $('warn').style.display !== 'none', layers: Object.fromEntries(Object.entries(layers).map(([k, g]) => [k, g.visible])) }),
+  setDataset, setView, setFrame: showFrame, setLocalTime, goTo,
+  review: () => current.review, nowText: () => $('eventNow').textContent,
+  row: i => { const j = current.frameStart[frame] + i; return { track: current.ids[current.track[j]], e: current.x[j] / 100, n: current.y[j] / 100, heading: current.heading[j] / 10, length: current.length[j] / 10, cls: current.cls[j] }; },
+  screenOf: i => { const j = current.frameStart[frame] + i; placeCamera(); camera.updateMatrixWorld(); const v = V(current.x[j] / 100, current.y[j] / 100, current.height[j] / 20).project(camera); return [(v.x + 1) / 2 * window.innerWidth, (1 - v.y) / 2 * window.innerHeight]; },
+};
+</script>
+</body>
+</html>
